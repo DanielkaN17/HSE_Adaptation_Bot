@@ -6,7 +6,7 @@ from create_db import (
     get_or_create_user, get_all_categories, get_faq_by_category, get_faq_by_id,
     search_answer, save_user_request, save_feedback, update_feedback_comment,
     get_statistics, get_popular_requests, add_faq, delete_faq, get_all_faq,
-    get_category_id_by_name, faq_exists
+    get_category_id_by_name, faq_exists, update_category, update_faq, get_category_by_id
 )
 from keyboards import (
     get_main_keyboard, get_admin_keyboard, get_categories_keyboard,
@@ -152,6 +152,9 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 parse_mode='Markdown'
             )
             return
+        if text == "✏️ Редактировать FAQ":
+            await show_faq_list_for_edit(update, context)
+            return
         if text == "🗑 Удалить FAQ":
             await show_faq_list_for_delete(update, context)
             return
@@ -193,6 +196,17 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if context.user_data.get('awaiting_faq_keywords'):
         await add_faq_keywords(update, context)
+        return
+    
+    # Пошаговое редактирование FAQ
+    if context.user_data.get('awaiting_faq_edit_question'):
+        await edit_faq_question(update, context)
+        return
+    if context.user_data.get('awaiting_faq_edit_answer'):
+        await edit_faq_answer(update, context)
+        return
+    if context.user_data.get('awaiting_faq_edit_keywords'):
+        await edit_faq_keywords(update, context)
         return
 
     # Свободный вопрос
@@ -534,7 +548,6 @@ async def delete_faq_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
             parse_mode='Markdown'
         )
 
-
 # Пошаговое добавление FAQ
 async def add_faq_category(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Шаг 1: получение названия категории"""
@@ -640,4 +653,176 @@ async def add_faq_keywords(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "⚠️ Не удалось сохранить FAQ. Проверь базу данных и попробуй снова."
         )
 
+    context.user_data.clear()
+
+# Редактирование FAQ
+async def show_faq_list_for_edit(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Показать список FAQ с ID для редактирования"""
+    faqs = get_all_faq()
+    if not faqs:
+        await update.message.reply_text("Нет FAQ для редактирования.")
+        return
+
+    text = "✏️ *Выбери ID для редактирования:*\n\n"
+    for faq_id, category, question, answer, is_active in faqs[:20]:
+        text += f"ID: `{faq_id}` — [{category}] {question[:50]}...\n"
+
+    text += "\nВведи команду в формате:\n`/edit_faq 123`\n(где 123 — ID вопроса)"
+    await update.message.reply_text(text, parse_mode='Markdown')
+
+
+async def edit_faq_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Команда /edit_faq <id> — начало редактирования FAQ"""
+    user = update.effective_user
+    if user.id not in ADMIN_IDS:
+        await update.message.reply_text("⛔ У вас нет прав администратора.")
+        return
+
+    if not context.args:
+        await update.message.reply_text(
+            "❌ *Не указан ID для редактирования.*\n\n"
+            "Используй: `/edit_faq <id>`\n"
+            "Пример: `/edit_faq 42`",
+            parse_mode='Markdown'
+        )
+        return
+
+    try:
+        faq_id = int(context.args[0])
+    except ValueError:
+        await update.message.reply_text(
+            "❌ *Неверный формат ID.* ID должен быть целым числом.\n"
+            "Используй: `/edit_faq 42`",
+            parse_mode='Markdown'
+        )
+        return
+
+    result = get_faq_by_id(faq_id)
+    if not result:
+        await update.message.reply_text(
+            f"❌ *FAQ с ID {faq_id} не найден.*\n"
+            "Нажми «✏️ Редактировать FAQ», чтобы увидеть список существующих ID.",
+            parse_mode='Markdown'
+        )
+        return
+
+    context.user_data['editing_faq_id'] = faq_id
+    context.user_data['awaiting_faq_edit_question'] = True
+    
+    old_question, old_answer = result
+    preview_q = old_question[:80] + ("..." if len(old_question) > 80 else "")
+    
+    await update.message.reply_text(
+        f"✏️ *Редактирование FAQ ID: {faq_id}*\n\n"
+        f"Текущий вопрос: *{preview_q}*\n\n"
+        "Введите НОВЫЙ текст вопроса (или напиши «нет», чтобы оставить без изменений):",
+        parse_mode='Markdown'
+    )
+
+
+async def edit_faq_question(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Шаг 2: получение нового вопроса"""
+    question_text = update.message.text.strip()
+    faq_id = context.user_data.get('editing_faq_id')
+    
+    if not faq_id:
+        await update.message.reply_text("❌ Ошибка: данные потеряны. Начни заново через меню.")
+        context.user_data.clear()
+        return
+
+    if question_text.lower() != "нет":
+        context.user_data['edit_new_question'] = question_text
+    else:
+        context.user_data['edit_new_question'] = None
+    
+    context.user_data['awaiting_faq_edit_answer'] = True
+    context.user_data['awaiting_faq_edit_question'] = False
+    
+    old_result = get_faq_by_id(faq_id)
+    old_answer = old_result[1] if old_result else ""
+    preview_a = old_answer[:80] + ("..." if len(old_answer) > 80 else "")
+    
+    await update.message.reply_text(
+        f"Текущий ответ: *{preview_a}*\n\n"
+        "Введите НОВЫЙ текст ответа (или напиши «нет», чтобы оставить без изменений):",
+        parse_mode='Markdown'
+    )
+
+
+async def edit_faq_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Шаг 3: получение нового ответа"""
+    answer_text = update.message.text.strip()
+    faq_id = context.user_data.get('editing_faq_id')
+    
+    if not faq_id:
+        await update.message.reply_text("❌ Ошибка: данные потеряны. Начни заново через меню.")
+        context.user_data.clear()
+        return
+    
+    if answer_text.lower() != "нет":
+        context.user_data['edit_new_answer'] = answer_text
+    else:
+        context.user_data['edit_new_answer'] = None
+    
+    context.user_data['awaiting_faq_edit_keywords'] = True
+    context.user_data['awaiting_faq_edit_answer'] = False
+    
+    await update.message.reply_text(
+        "Теперь введите НОВЫЕ КЛЮЧЕВЫЕ СЛОВА через запятую.\n"
+        "Например: стипендия, деньги, выплата\n\n"
+        "Если ключевые слова не нужны — напиши «нет».\n"
+        "Если хочешь оставить старые — напиши «оставить».",
+        parse_mode='Markdown'
+    )
+
+
+async def edit_faq_keywords(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Шаг 4: получение новых ключевых слов и сохранение изменений"""
+    keywords_text = update.message.text.strip()
+    faq_id = context.user_data.get('editing_faq_id')
+    new_question = context.user_data.get('edit_new_question')
+    new_answer = context.user_data.get('edit_new_answer')
+    
+    if not faq_id:
+        await update.message.reply_text("❌ Ошибка: данные потеряны. Начни заново через меню.")
+        context.user_data.clear()
+        return
+
+    old_result = get_faq_by_id(faq_id)
+    if not old_result:
+        await update.message.reply_text("❌ FAQ не найден. Возможно, он был удалён.")
+        context.user_data.clear()
+        return
+    
+    old_question, old_answer_db = old_result
+
+    final_question = new_question if new_question is not None else old_question
+    final_answer = new_answer if new_answer is not None else old_answer_db
+
+    if keywords_text.lower() == "оставить":
+        final_keywords = None
+    elif keywords_text.lower() == "нет":
+        final_keywords = []
+    else:
+        final_keywords = [kw.strip() for kw in keywords_text.split(',') if kw.strip()]
+
+    if final_keywords is None:
+        success = update_faq(faq_id, final_question, final_answer)
+    else:
+        success = update_faq(faq_id, final_question, final_answer, final_keywords)
+    
+    if success:
+        preview_q = final_question[:80] + ("..." if len(final_question) > 80 else "")
+        await update.message.reply_text(
+            f"✅ *FAQ успешно обновлён!*\n\n"
+            f"📋 ID: `{faq_id}`\n"
+            f"❓ Вопрос: {preview_q}",
+            parse_mode='Markdown'
+        )
+    else:
+        await update.message.reply_text(
+            "⚠️ Не удалось обновить FAQ. Проверь базу данных и попробуй снова.",
+            parse_mode='Markdown'
+        )
+    
     context.user_data.clear()

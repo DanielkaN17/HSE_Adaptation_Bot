@@ -365,6 +365,96 @@ def add_faq(category_id, question, answer, keywords=None):
         logger.error(f"Ошибка при добавлении FAQ: {e}")
         return None
 
+def update_category(category_id, new_name, new_description=None, new_emoji=None):
+    """
+    Обновление категории по ID.
+    Возвращает True при успехе, False при ошибке.
+    """
+    try:
+        with sqlite3.connect(DATABASE_NAME) as conn:
+            cursor = conn.cursor()
+
+            if new_description is not None and new_emoji is not None:
+                cursor.execute(
+                    "UPDATE categories SET name = ?, description = ?, emoji = ? WHERE category_id = ?",
+                    (new_name, new_description, new_emoji, category_id)
+                )
+            elif new_description is not None:
+                cursor.execute(
+                    "UPDATE categories SET name = ?, description = ? WHERE category_id = ?",
+                    (new_name, new_description, category_id)
+                )
+            elif new_emoji is not None:
+                cursor.execute(
+                    "UPDATE categories SET name = ?, emoji = ? WHERE category_id = ?",
+                    (new_name, new_emoji, category_id)
+                )
+            else:
+                cursor.execute(
+                    "UPDATE categories SET name = ? WHERE category_id = ?",
+                    (new_name, category_id)
+                )
+            
+            conn.commit()
+            return True
+    except sqlite3.Error as e:
+        logger.error(f"Ошибка при обновлении категории {category_id}: {e}")
+        return False
+
+
+def update_faq(faq_id, new_question, new_answer, new_keywords=None):
+    """
+    Обновление FAQ по ID.
+    Возвращает True при успехе, False при ошибке.
+    """
+    try:
+        with sqlite3.connect(DATABASE_NAME) as conn:
+            cursor = conn.cursor()
+
+            cursor.execute(
+                "UPDATE faq SET question = ?, answer = ?, updated_at = CURRENT_TIMESTAMP WHERE faq_id = ?",
+                (new_question, new_answer, faq_id)
+            )
+
+            if new_keywords is not None:
+                cursor.execute("DELETE FROM faq_keywords WHERE faq_id = ?", (faq_id,))
+
+                for kw in new_keywords:
+                    kw_lower = kw.lower().strip()
+                    if not kw_lower:
+                        continue
+                    cursor.execute("INSERT OR IGNORE INTO keywords (word) VALUES (?)", (kw_lower,))
+                    cursor.execute("SELECT keyword_id FROM keywords WHERE word = ?", (kw_lower,))
+                    row = cursor.fetchone()
+                    if row:
+                        cursor.execute(
+                            "INSERT OR IGNORE INTO faq_keywords (faq_id, keyword_id) VALUES (?, ?)",
+                            (faq_id, row[0])
+                        )
+            
+            conn.commit()
+            return True
+    except sqlite3.Error as e:
+        logger.error(f"Ошибка при обновлении FAQ {faq_id}: {e}")
+        return False
+
+
+def get_category_by_id(category_id):
+    """
+    Получение категории по ID.
+    Возвращает (category_id, name, description, emoji) или None.
+    """
+    try:
+        with sqlite3.connect(DATABASE_NAME) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT category_id, name, description, emoji FROM categories WHERE category_id = ?",
+                (category_id,)
+            )
+            return cursor.fetchone()
+    except sqlite3.Error as e:
+        logger.error(f"Ошибка при получении категории {category_id}: {e}")
+        return None
 
 def delete_faq(faq_id):
     """

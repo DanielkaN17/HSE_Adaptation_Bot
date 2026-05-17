@@ -15,6 +15,7 @@ def get_admin_keyboard():
     buttons = [
         [KeyboardButton("📊 Статистика")],
         [KeyboardButton("➕ Добавить FAQ")],
+        [KeyboardButton("✏️ Редактировать FAQ")],
         [KeyboardButton("🗑 Удалить FAQ")],
         [KeyboardButton("📋 Список FAQ")],
         [KeyboardButton("◀️ Назад")]
