@@ -28,7 +28,8 @@ def init_db():
             CREATE TABLE IF NOT EXISTS categories (
                 category_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT UNIQUE NOT NULL,
-                description TEXT
+                description TEXT,
+                emoji TEXT DEFAULT '📌'
             )
         ''')
 
@@ -137,7 +138,7 @@ def get_all_categories():
     try:
         with sqlite3.connect(DATABASE_NAME) as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT category_id, name, description FROM categories ORDER BY name")
+            cursor.execute("SELECT category_id, name, emoji, description FROM categories ORDER BY name")
             return cursor.fetchall()
     except sqlite3.Error as e:
         logger.error(f"Ошибка при получении категорий: {e}")
@@ -307,7 +308,7 @@ def update_feedback_comment(request_id, comment):
         return False
 
 
-def add_category(name, description=None):
+def add_category(name, description=None, emoji=None):
     """
     Добавление категории. 
     Возвращает True при успехе, False если уже существует.
@@ -317,8 +318,8 @@ def add_category(name, description=None):
         with sqlite3.connect(DATABASE_NAME) as conn:
             cursor = conn.cursor()
             cursor.execute(
-                "INSERT INTO categories (name, description) VALUES (?, ?)",
-                (name, description)
+                "INSERT INTO categories (name, description, emoji) VALUES (?, ?, ?)",
+                (name, description, emoji)
             )
             conn.commit()
             return True
